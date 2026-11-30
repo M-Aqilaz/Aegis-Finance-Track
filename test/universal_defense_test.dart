@@ -226,5 +226,64 @@ void main() {
         expect(metrics.isOverDueToEssentialsOnly, isTrue);
       }
     });
+
+    test('Same-day multiple transactions: Multiple items append into single unified day entry without overwriting', () async {
+      final storage = StorageService();
+      await storage.init(loadSampleDataIfEmpty: false);
+
+      final today = DateTime.now();
+      final normalizedDate = DateTime(today.year, today.month, today.day);
+
+      // Session 1: User logs Bensin 35k in the morning
+      final item1 = ExpenseItem(
+        id: 'exp-morning',
+        title: 'Bensin Motor',
+        amount: 35000.0,
+        category: ExpenseCategory.transport,
+      );
+
+      final entry1 = DayEntry(
+        id: 'day-entry-1',
+        date: normalizedDate,
+        expenses: [item1],
+      );
+      await storage.saveOrUpdateEntry(entry1);
+
+      // Session 2: User logs 2 more items (Makan 25k and Kopi 10k) in the afternoon via Catat Transaksi
+      final existing = storage.getEntryByDate(normalizedDate);
+      expect(existing, isNotNull);
+      expect(existing!.expenses.length, 1);
+
+      final item2 = ExpenseItem(
+        id: 'exp-afternoon-1',
+        title: 'Makan Siang',
+        amount: 25000.0,
+        category: ExpenseCategory.makanan,
+      );
+      final item3 = ExpenseItem(
+        id: 'exp-afternoon-2',
+        title: 'Kopi Susu',
+        amount: 10000.0,
+        category: ExpenseCategory.jajan,
+      );
+
+      final updatedExpenses = List<ExpenseItem>.from(existing.expenses)..addAll([item2, item3]);
+
+      final entry2 = DayEntry(
+        id: existing.id,
+        date: normalizedDate,
+        expenses: updatedExpenses,
+      );
+      await storage.saveOrUpdateEntry(entry2);
+
+      // Verify that all 3 transactions are in the same unified day record
+      final finalEntry = storage.getEntryByDate(normalizedDate);
+      expect(finalEntry, isNotNull);
+      expect(finalEntry!.expenses.length, 3);
+      expect(finalEntry.totalExpense, 70000.0);
+      expect(finalEntry.essentialExpense, 60000.0); // 35k bensin + 25k makan
+      expect(finalEntry.discretionaryExpense, 10000.0); // 10k kopi
+      expect(storage.entries.where((e) => e.date == normalizedDate).length, 1);
+    });
   });
 }
